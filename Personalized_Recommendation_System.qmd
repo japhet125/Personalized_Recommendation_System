@@ -1,0 +1,90 @@
+---
+title: "Personalized Recommendation System"
+author: "Ramde Guibril"
+format: html
+editor: visual
+---
+
+## Approach
+
+The objective of this project is to develop a **personalized recommendation system** using the provided survey dataset. Unlike the previous assignment, which relied on a global baseline estimate and produced the same recommendations for all users, this project focuses on generating **user-specific recommendations** based on individual preferences.
+
+### Recommendation Method
+
+For this analysis, I implement an **Item-to-Item Collaborative Filtering** approach. This method recommends items to a user based on the similarity between items, rather than similarities between users. The core idea is that if a user has shown interest in a particular item, they are likely to prefer other items that are similar to it.
+
+To achieve this, a **user-item interaction matrix** is constructed from the survey data, where rows represent users and columns represent items (e.g., movies, products, or survey responses). Each cell contains the user’s rating or interaction with the item.
+
+Next, similarity scores between items are computed using a similarity metric such as **cosine similarity** or **Pearson correlation**. These similarity scores are then used to identify items that are most closely related.
+
+### Generating Recommendations
+
+For each user, the system:
+
+-   Identifies items the user has already interacted with
+
+-   Finds similar items based on the similarity matrix
+
+-   Ranks these items according to their similarity scores
+
+-   Outputs a **Top-N list of recommended items**
+
+This results in a **personalized ranked list of recommendations** tailored to each user’s preferences.
+
+### Evaluation Strategy
+
+To evaluate the performance of the recommender system, the dataset is split into **training and testing sets**. The model is trained on the training data and evaluated on unseen test data.
+
+Performance is assessed using appropriate metrics such as:
+
+-   **Root Mean Squared Error (RMSE)** for predicted ratings
+
+-   **Precision and Recall** for evaluating the quality of Top-N recommendations
+
+This evaluation ensures that the recommender system not only produces personalized results but also maintains accuracy and relevance.
+
+### Tools and Implementation
+
+The system is implemented in R using the **recommenderlab** package, which provides efficient data structures and functions for building collaborative filtering models. Data preprocessing and transformation are performed using the **tidyverse** suite of packages.
+
+Overall, this approach enables the development of a scalable and effective personalized recommendation system that improves upon non-personalized baseline methods by leveraging patterns in user behavior.Running Code
+
+When you click the **Render** button a document will be generated that includes both content and the output of embedded code. You can embed code like this:
+
+```{r}
+library(dplyr)
+library(tidyr)
+library(readr)
+# Load the dataset from GitHub
+url <- "https://raw.githubusercontent.com/japhet125/global-baseline-assign/refs/heads/main/u.data"
+
+ratings <- read_delim(
+  url,
+  delim = "\t",
+  col_names = c("userId", "movieId", "rating", "timestamp")
+)
+
+# Keep only the relevant columns
+ratings <- ratings[, c("userId", "movieId", "rating")]
+
+# Preview the dataset
+head(ratings)
+
+```
+
+```{r}
+#install.packages("recommenderlab")
+library(recommenderlab)
+
+# Convert to realRatingMatrix
+ratings_matrix <- ratings |>
+  pivot_wider(names_from = movieId, values_from = rating)
+
+ratings_matrix_mat <- as.matrix(ratings_matrix[,-1])
+rownames(ratings_matrix_mat) <- ratings_matrix$userId
+
+ratings_rrm <- as(ratings_matrix_mat, "realRatingMatrix")
+
+ratings_rrm
+
+```
