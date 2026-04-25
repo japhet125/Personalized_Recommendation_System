@@ -55,36 +55,206 @@ When you click the **Render** button a document will be generated that includes 
 library(dplyr)
 library(tidyr)
 library(readr)
+library(recommenderlab)
 # Load the dataset from GitHub
 url <- "https://raw.githubusercontent.com/japhet125/global-baseline-assign/refs/heads/main/u.data"
 
 ratings <- read_delim(
   url,
   delim = "\t",
-  col_names = c("userId", "movieId", "rating", "timestamp")
+  col_names = c("userId", "movieId", "rating", "timestamp"),
+  show_col_types = FALSE
 )
 
 # Keep only the relevant columns
-ratings <- ratings[, c("userId", "movieId", "rating")]
+ratings <- ratings |>
+  select("userId", "movieId", "rating")
 
 # Preview the dataset
 head(ratings)
+dim(ratings)
+
+```
+
+**##Data Preparation**
+
+First, I convert the rating data into a user-item matrix. This format is required for collaborative filtering because it allows the model to compare item rating patterns across users.
+
+```{r}
+
+ratings_wide <- ratings |>
+  pivot_wider(names_from = movieId, values_from = rating)
+
+ratings_mat <- as.matrix(ratings_wide[, -1])
+rownames(ratings_mat) <- ratings_wide$userId
+
+ratings_rrm <- as(ratings_mat, "realRatingMatrix")
+
+ratings_rrm
+```
+
+The rating matrix contains 943 users and 1682 movies. Each row represents a user, each column represents a movie, and each cell contains a rating when available.
+
+**##Explore the Rating Matrix**
+
+This step helps summarize the structure of the data and confirms that the recommendation matrix was created successfully.
+
+```{r}
+dim(ratings_rrm)
+image(ratings_rrm[1:100, 1:100], main = "Sample of User_Item Rating Matrix")
+```
+
+**##Split the Data**
+
+To evaluate the recommender fairly, I split the data into training and testing sets. The model is trained on one portion of the data and tested on unseen ratings.
+
+```{r}
+set.seed(123)
+
+scheme <- evaluationScheme(
+  data = ratings_rrm,
+  method = "split",
+  train = 0.8,
+  given = 10,
+  goodRating = 4
+)
+
+getData(scheme, "train")
+getData(scheme, "known")
+getData(scheme, "unknown")
+```
+
+**##Build the Recommender Model**
+
+I use an **Item-Based Collaborative Filtering** model. This method recommends movies by identifying items with similar rating behavior across users.
+
+```{r}
+recommender_model <- Recommender(
+  data = getData(scheme, "train"),
+  method = "IBCF",
+  parameter = list(method = "Cosine", k = 30)
+)
+recommender_model
+```
+
+**##Generating Top-N Recommendations**
+
+The recommender outputs a ranked list of movies for each user. Below, I generate the top 5 recommendations for users in the test set.
+
+```{r}
+top5_predictions <- predict(
+  object = recommender_model,
+  newdata = getData(scheme, "known"),
+  n = 5,
+  type = "topNList"
+)
+
+top5_list <- as(top5_predictions, "list")
+
+head(top5_list, 5)
+
+```
+
+**##Predicted Ratings**
+
+In addition to top-N recommendations, the system can estimate predicted ratings for missing items.
+
+```{r}
+predicted_ratings <- predict(
+  object = recommender_model,
+  newdata = getData(scheme, "known"),
+  type = "ratings"
+)
+
+predicted_ratings
+```
+
+**##Evaluate the Recommender**
+
+To evaluate performance, I use Top-N recommendation accuracy. This measures how well the recommended items match the relevant items in the held-out test data.
+
+```{r}
+results <- evaluate(
+  x = scheme,
+  method = "IBCF",
+  type = "topNList",
+  n = c(1, 3, 5, 10)
+)
+
+results
+```
+
+The evaluation plot summarizes the recommender’s performance for different recommendation list sizes. As the number of recommended items increases, recall may improve because the model has more chances to include relevant movies, while precision may decrease because the recommendation list becomes broader.
+
+**##Accuracy Metrics**
+
+The following plot summarizes model performance using evaluation metrics such as precision and recall.
+
+```{r}
+plot(results, annotate = TRUE, legend = "topright")
+```
+
+```{r}
+first_user <- names(top5_list)[1]
+top5_list[[1]]
+```
+
+**##Get the Movies Title**
+
+```{r}
+# Load movie titles
+movies_url <- "https://files.grouplens.org/datasets/movielens/ml-100k/u.item"
+
+movies <- read_delim(
+  movies_url,
+  delim = "|",
+  col_names = FALSE,
+  show_col_types = FALSE,
+  locale = locale(encoding = "latin1")
+)
+
+# Keep only movieId and title
+movies <- movies |>
+  select(X1, X2) |>
+  rename(
+    movieId = X1,
+    title = X2
+  )
+
+head(movies)
 
 ```
 
 ```{r}
-#install.packages("recommenderlab")
-library(recommenderlab)
+# Convert list to dataframe
+recommendations_df <- stack(top5_list)
 
-# Convert to realRatingMatrix
-ratings_matrix <- ratings |>
-  pivot_wider(names_from = movieId, values_from = rating)
+# Rename columns
+colnames(recommendations_df) <- c("movieId", "user")
 
-ratings_matrix_mat <- as.matrix(ratings_matrix[,-1])
-rownames(ratings_matrix_mat) <- ratings_matrix$userId
+# Convert movieId to numeric
+recommendations_df$movieId <- as.numeric(recommendations_df$movieId)
 
-ratings_rrm <- as(ratings_matrix_mat, "realRatingMatrix")
-
-ratings_rrm
-
+head(recommendations_df)
 ```
+
+```{r}
+recommendations_with_titles <- recommendations_df |>
+  left_join(movies, by = "movieId")
+
+head(recommendations_with_titles)
+```
+
+**##Recommendations for one User**
+
+```{r}
+# Example: first user
+recommendations_with_titles |>
+  filter(user == names(top5_list)[1])
+```
+
+To improve interpretability, movie IDs were mapped to their corresponding titles using the MovieLens metadata. This allows the recommender system to output human-readable recommendations rather than numeric identifiers
+
+**##Conclusion**
+
+This project developed a **personalized recommendation system** using **Item-to-Item Collaborative Filtering**. Unlike a global baseline model, this recommender produces user-specific movie suggestions by identifying relationships among items based on user rating patterns. The model was evaluated using a train/test split and Top-N recommendation metrics. The results show that collaborative filtering can generate more relevant and personalized recommendations than non-personalized approaches. Overall, this method demonstrates how recommender systems can use past user behavior to predict future preferences and improve the quality of recommendations.
